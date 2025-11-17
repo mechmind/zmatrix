@@ -15,8 +15,10 @@ pub fn main() !void {
     const root = try zmatrix.ZMatrix.init(allocator, 2);
     defer root.deinit(allocator);
 
-    try root.setColumn(0, "Hello", 4);
-    try root.setColumn(1, "World!", 7);
+    try root.setColumn(0, "Hello", 5, 4);
+    try root.setColumn(1, "World!", 5, 7);
 
-    try app.run(root.widget(), .{});
+    try app.run(root.widget(), .{
+        .framerate = 30,
+    });
 }
