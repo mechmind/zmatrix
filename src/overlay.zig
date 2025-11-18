@@ -49,13 +49,13 @@ pub fn clear(self: *Overlay) void {
     self.fill(0);
 }
 
-pub fn createOutline(self: *Overlay, thickness: usize) void {
-    _ = thickness;
-    for (0..self.width) |x| {
-        for (0..self.height) |y| {
-            if (self.blend[self.getIdx(@intCast(y), @intCast(x))] == 100) {
-                continue;
-            }
-        }
-    }
-}
+// pub fn createOutline(self: *Overlay, thickness: usize) void {
+//     _ = thickness;
+//     for (0..self.width) |x| {
+//         for (0..self.height) |y| {
+//             if (self.blend[self.getIdx(@intCast(y), @intCast(x))] == 100) {
+//                 continue;
+//             }
+//         }
+//     }
+// }

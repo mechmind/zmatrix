@@ -48,6 +48,13 @@ pub fn main() !void {
         .ray_length = .{ 10, 30 },
         .ray_speed = .{ 4, 14 },
         .ray_start = .{ -20, 0 },
+        .glow = .{
+            .glow_range = .{ 40, 95 },
+            .spike_probability = 20,
+            .spike_range = .{ 10, 40 },
+            .smooth_probability = 7,
+            .glow_probability = 1,
+        },
     };
 
     const zm = try zmatrix.ZMatrix.init(allocator, window.width, window.height, config, mode);

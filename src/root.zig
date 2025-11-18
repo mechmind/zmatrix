@@ -9,7 +9,28 @@ pub const ZError = error{
     OutOfBounds,
 };
 
-pub const Range = struct { i32, i32 };
+pub const Range = struct {
+    i32,
+    i32,
+};
+
+pub fn clamp(self: Range, val: i32) i32 {
+    if (val < self[0]) {
+        return self[0];
+    }
+    if (val > self[1]) {
+        return self[1];
+    }
+    return val;
+}
+
+pub const GlowConfig = struct {
+    spike_range: Range,
+    spike_probability: u32,
+    smooth_probability: u32,
+    glow_range: Range,
+    glow_probability: u32,
+};
 
 pub const Config = struct {
     bg: [3]u8,
@@ -17,6 +38,7 @@ pub const Config = struct {
     ray_start: Range,
     ray_length: Range,
     ray_speed: Range,
+    glow: GlowConfig,
 };
 
 pub const Mode = union(enum) {
@@ -97,6 +119,9 @@ pub const ZMatrix = struct {
             if (!visible) {
                 self.resetRay(ray);
             }
+            if (self.random.intRangeAtMostBiased(i32, 0, 10000) < self.config.glow.glow_probability) {
+                // try self.applyGlow(window);
+            }
         }
     }
 
@@ -118,10 +143,10 @@ pub const ZMatrix = struct {
             const blend = self.overlay.get(@intCast(pos), @intCast(col));
             const heat = @max(ray.atPos(pos), blend);
 
-            var cell = if (blend != 100)
-                try self.surface.getCell(row, col)
+            var cell = if (blend > 0)
+                try self.message_surface.getCell(row, col)
             else
-                try self.message_surface.getCell(row, col);
+                try self.surface.getCell(row, col);
 
             const color = if (heat > 0)
                 vaxis.Color{ .rgb = getColor(heat, self.config.fg, self.config.bg) }
@@ -137,6 +162,86 @@ pub const ZMatrix = struct {
 
     fn resetRay(self: *ZMatrix, ray: *Ray) void {
         self.randomizeRay(ray, false);
+    }
+
+    fn applyGlow(self: *ZMatrix, window: vaxis.Window) !void {
+        // var total_spikes: u32 = 0;
+        // var total_smoothes: u32 = 0;
+        for (0..self.overlay.width) |x| {
+            for (0..self.overlay.height) |y| {
+                const row: u16 = @intCast(y);
+                const col: u16 = @intCast(x);
+                const blend = self.overlay.get(row, col);
+                if (blend < self.config.glow.glow_range[0]) {
+                    continue;
+                }
+
+                var is_dirty = false;
+
+                if (self.random.intRangeAtMostBiased(u32, 0, 10000) < self.config.glow.spike_probability) {
+                    // spike
+                    const is_positive = self.random.boolean();
+                    var roll = self.random.intRangeAtMost(i32, self.config.glow.spike_range[0], self.config.glow.spike_range[1]);
+                    if (!is_positive) {
+                        roll = -roll;
+                    }
+                    const result = clamp(self.config.glow.glow_range, roll + blend);
+                    self.overlay.set(row, col, result);
+                    is_dirty = true;
+                    // total_spikes += 1;
+                }
+
+                if (self.random.intRangeAtMostBiased(u32, 0, 10000) < self.config.glow.smooth_probability) {
+                    // smooth
+                    var total: i32 = 0;
+                    var count: i32 = 0;
+                    for (0..3) |dx| {
+                        for (0..3) |dy| {
+                            const ddx: i32 = @as(i32, @intCast(x)) + @as(i32, @intCast(dx)) - 1;
+                            const ddy: i32 = @as(i32, @intCast(y)) + @as(i32, @intCast(dy)) - 1;
+                            if (ddx < 0 or ddy < 0) {
+                                continue;
+                            }
+
+                            const dcol: u16 = @intCast(ddy);
+                            const drow: u16 = @intCast(ddy);
+
+                            if (self.overlay.isInBounds(drow, dcol)) {
+                                const accBlend = self.overlay.get(drow, dcol);
+                                if (accBlend < self.config.glow.glow_range[0]) {
+                                    continue;
+                                }
+                                total += accBlend;
+                                count += 1;
+                            }
+                        }
+                    }
+
+                    if (total > 0) {
+                        const result = @divTrunc(total, count);
+                        self.overlay.set(row, col, result);
+
+                        is_dirty = true;
+                        // total_smoothes += 1;
+                    }
+                }
+
+                if (is_dirty) {
+                    // _ = window;
+                    var cell = self.message_surface.getCell(row, col) catch unreachable;
+                    const resultBlend = self.overlay.get(row, col);
+                    cell.style.fg = .{
+                        .rgb = getColor(resultBlend, self.config.fg, self.config.bg),
+                    };
+                    cell.style.bg = .{
+                        .rgb = self.config.bg,
+                    };
+                    window.writeCell(col, row, cell);
+                }
+            }
+        }
+
+        // std.debug.print("spikes: {d}, smoothes: {d}\n", .{ total_spikes, total_smoothes });
     }
 
     const randChars = ",.;'/[]?&^%$";
@@ -234,10 +339,10 @@ pub const ZMatrix = struct {
                 }
 
                 try self.message_surface.setCellRune(@intCast(ypos), @intCast(xpos), grapheme);
-                self.overlay.set(@intCast(ypos), @intCast(xpos), 100);
+                self.overlay.set(@intCast(ypos), @intCast(xpos), 80);
             }
         }
 
-        self.overlay.createOutline(2);
+        // self.overlay.createOutline(2);
     }
 };
