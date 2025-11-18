@@ -49,6 +49,7 @@ pub fn main() !void {
 
     _ = try std.Thread.spawn(.{}, ticker, .{ &loop, 16 });
 
+    var paused = false;
     while (true) {
         defer _ = event_arena.reset(.retain_capacity);
         defer writer.flush() catch {};
@@ -62,6 +63,9 @@ pub fn main() !void {
                 if (key.matches('q', .{}) or key.matches('c', .{ .ctrl = true })) {
                     break;
                 }
+                if (key.matches(' ', .{})) {
+                    paused = !paused;
+                }
             },
             .winsize => |ws| {
                 try vx.resize(allocator, writer, ws);
@@ -73,7 +77,7 @@ pub fn main() !void {
             },
         }
 
-        if (!do_tick) {
+        if (!do_tick or paused) {
             continue;
         }
 
