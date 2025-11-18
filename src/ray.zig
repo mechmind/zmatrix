@@ -19,14 +19,16 @@ speed: i32,
 position: i32 = 0,
 distance: i32 = 60,
 vposition: i32 = 0,
+force: bool,
 
-pub fn init(length: i32, speed: i32, distance: i32, position: i32) Ray {
+pub fn init(length: i32, speed: i32, distance: i32, position: i32, force: bool) Ray {
     const ray = Ray{
         .length = length,
         .speed = speed,
         .position = position,
         .distance = distance,
         .vposition = 0,
+        .force = force,
     };
 
     return ray;

@@ -17,6 +17,12 @@ pub fn main() !void {
 
     const allocator = gpa.allocator();
 
+    const stdin = std.fs.File.stdin();
+    const mode: zmatrix.Mode = if (!stdin.isTty())
+        .{ .message = try stdin.readToEndAlloc(allocator, 1_000_000) }
+    else
+        .random;
+
     var tty_buffer: [1024]u8 = undefined;
     var tty = try vaxis.Tty.init(&tty_buffer);
     defer tty.deinit();
@@ -44,7 +50,7 @@ pub fn main() !void {
         .ray_start = .{ -20, 0 },
     };
 
-    const zm = try zmatrix.ZMatrix.init(allocator, window.width, window.height, config);
+    const zm = try zmatrix.ZMatrix.init(allocator, window.width, window.height, config, mode);
     defer zm.deinit(allocator);
 
     _ = try std.Thread.spawn(.{}, ticker, .{ &loop, 16 });

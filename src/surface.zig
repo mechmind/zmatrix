@@ -50,6 +50,22 @@ pub fn isInBounds(self: *Surface, row: u16, col: u16) bool {
     return (row < self.height and col < self.width);
 }
 
+pub fn fill(self: *Surface, cell: vaxis.Cell) void {
+    for (0..self.height * self.width) |idx| {
+        self.cells[idx] = cell;
+    }
+}
+
+pub fn clear(self: *Surface) void {
+    const emptyCell: vaxis.Cell = .{
+        .char = .{
+            .grapheme = " ",
+        },
+    };
+
+    self.fill(emptyCell);
+}
+
 fn getIdx(self: *Surface, row: u16, col: u16) usize {
     return self.width * row + col;
 }
