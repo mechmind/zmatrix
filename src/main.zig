@@ -35,10 +35,13 @@ pub fn main() !void {
     defer event_arena.deinit();
 
     const window = vx.window();
-    const zm = try zmatrix.ZMatrix.init(allocator, window.width, window.height);
+
+    const config: zmatrix.Config = .{
+        .bg = [3]u8{ 10, 10, 10 },
+    };
+
+    const zm = try zmatrix.ZMatrix.init(allocator, window.width, window.height, config);
     defer zm.deinit(allocator);
-    // try zm.setColumn(0, "Hello", 5, 4);
-    // try zm.setColumn(1, "World!", 5, 7);
 
     _ = try std.Thread.spawn(.{}, ticker, .{ &loop, 16 });
 
@@ -59,6 +62,7 @@ pub fn main() !void {
             .winsize => |ws| {
                 try vx.resize(allocator, writer, ws);
                 try zm.resize(allocator, ws.cols, ws.rows);
+                zm.clearScreen(vx.window());
             },
             .tick => {
                 do_tick = true;

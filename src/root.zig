@@ -8,14 +8,20 @@ pub const ZError = error{
     OutOfBounds,
 };
 
+pub const Config = struct {
+    bg: [3]u8,
+};
+
 pub const ZMatrix = struct {
+    config: Config,
     surface: *Surface,
     rays: []Ray,
     xrand: std.Random.DefaultPrng,
     random: std.Random,
 
-    pub fn init(allocator: std.mem.Allocator, width: u16, height: u16) !*ZMatrix {
+    pub fn init(allocator: std.mem.Allocator, width: u16, height: u16, config: Config) !*ZMatrix {
         var self = try allocator.create(ZMatrix);
+        self.config = config;
         self.xrand = std.Random.DefaultPrng.init(@intCast(std.time.milliTimestamp()));
         self.random = self.xrand.random();
         try self.resize_inner(allocator, width, height, false);
@@ -45,6 +51,7 @@ pub const ZMatrix = struct {
         self.surface = try Surface.init(allocator, width, height);
         // TODO move to appropriate place
         try self.randomizeSurface();
+        // self.clearScreen();
         //self.randomizeRays();
     }
 
@@ -78,9 +85,10 @@ pub const ZMatrix = struct {
             const color = if (val > 0)
                 vaxis.Color{ .rgb = [3]u8{ 10, 100, 10 } }
             else
-                vaxis.Color{ .rgb = [3]u8{ 10, 10, 10 } };
+                vaxis.Color{ .rgb = self.config.bg };
 
             cell.style.fg = color;
+            cell.style.bg = vaxis.Color{ .rgb = self.config.bg };
             window.writeCell(col, row, cell);
         }
         return visible;
@@ -96,9 +104,19 @@ pub const ZMatrix = struct {
         for (0..self.surface.width) |col| {
             for (0..self.surface.height) |row| {
                 const pos = self.random.intRangeAtMost(usize, 0, randChars.len - 1);
-                std.debug.print("{d}x{d} pos: {d}\n", .{ row, col, pos });
                 const rune = randChars[pos .. pos + 1];
                 try self.surface.setCellRune(@intCast(row), @intCast(col), rune);
+            }
+        }
+    }
+
+    pub fn clearScreen(self: *ZMatrix, window: vaxis.Window) void {
+        for (0..self.surface.width) |col| {
+            for (0..self.surface.height) |row| {
+                const cell: vaxis.Cell = .{ .style = .{ .bg = .{
+                    .rgb = self.config.bg,
+                } } };
+                window.writeCell(@intCast(col), @intCast(row), cell);
             }
         }
     }
