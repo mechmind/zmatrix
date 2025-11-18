@@ -59,8 +59,6 @@ pub fn main() !void {
             .winsize => |ws| {
                 try vx.resize(allocator, writer, ws);
                 try zm.resize(allocator, ws.cols, ws.rows);
-                try zm.setColumn(0, "Hello", 5, 4);
-                try zm.setColumn(1, "World!", 5, 7);
             },
             .tick => {
                 do_tick = true;
@@ -71,7 +69,7 @@ pub fn main() !void {
             continue;
         }
 
-        zm.handleTick(vx.window());
+        try zm.handleTick(vx.window());
         try vx.render(writer);
     }
 }

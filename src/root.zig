@@ -1,82 +1,30 @@
 //! By convention, root.zig is the root source file when making a library.
 const std = @import("std");
 const vaxis = @import("vaxis");
-const vxfw = vaxis.vxfw;
-
-pub const Column = struct {
-    cells: []vaxis.Cell,
-    text_position: i32,
-    text_speed: u32,
-    progress: u32 = 0,
-
-    fn init(self: *Column, allocator: std.mem.Allocator, height: u16) !void {
-        self.cells = try allocator.alloc(vaxis.Cell, height);
-        self.text_position = 0;
-        self.text_speed = 0;
-        self.progress = 0;
-        for (self.cells) |*cell| {
-            cell.* = .{
-                .char = .{
-                    .grapheme = " ",
-                },
-            };
-        }
-    }
-
-    fn deinit(self: *Column, allocator: std.mem.Allocator) void {
-        allocator.free(self.cells);
-    }
-
-    fn setText(self: *Column, text: []const u8, position: i32, text_speed: u32) !void {
-        var iterator = (try std.unicode.Utf8View.init(text)).iterator();
-        self.text_position = position;
-        self.text_speed = text_speed;
-
-        var current_pos = self.text_position;
-        while (iterator.nextCodepointSlice()) |slc| {
-            defer current_pos += 1;
-            if (current_pos < 0) {
-                continue;
-            }
-
-            if (current_pos >= self.cells.len) {
-                break;
-            }
-
-            const upos: usize = @intCast(current_pos);
-            self.cells[upos].char.grapheme = slc;
-        }
-    }
-
-    fn handleTick(self: *Column) void {
-        self.progress +%= 1;
-    }
-
-    fn renderTo(self: *Column, window: vaxis.Window, colpos: usize) void {
-        for (self.cells, 0..) |cell, row| {
-            window.writeCell(@intCast(colpos), @intCast(row), cell);
-        }
-    }
-};
+const Ray = @import("./ray.zig");
+const Surface = @import("./surface.zig");
 
 pub const ZError = error{
     OutOfBounds,
 };
 
 pub const ZMatrix = struct {
-    columns: []Column,
+    surface: *Surface,
+    rays: []Ray,
+    xrand: std.Random.DefaultPrng,
+    random: std.Random,
 
     pub fn init(allocator: std.mem.Allocator, width: u16, height: u16) !*ZMatrix {
         var self = try allocator.create(ZMatrix);
+        self.xrand = std.Random.DefaultPrng.init(@intCast(std.time.milliTimestamp()));
+        self.random = self.xrand.random();
         try self.resize_inner(allocator, width, height, false);
         return self;
     }
 
     pub fn deinit(self: *ZMatrix, allocator: std.mem.Allocator) void {
-        for (self.columns) |*column| {
-            column.deinit(allocator);
-        }
-        allocator.free(self.columns);
+        allocator.free(self.rays);
+        self.surface.deinit(allocator);
         allocator.destroy(self);
     }
 
@@ -86,35 +34,78 @@ pub const ZMatrix = struct {
 
     fn resize_inner(self: *ZMatrix, allocator: std.mem.Allocator, width: u16, height: u16, realloc: bool) !void {
         if (realloc) {
-            for (self.columns) |*column| {
-                column.deinit(allocator);
+            allocator.free(self.rays);
+            self.surface.deinit(allocator);
+        }
+
+        self.rays = try allocator.alloc(Ray, width);
+        for (self.rays) |*ray| {
+            ray.* = Ray.init(10, 10, 60, self.random.intRangeAtMost(i32, -10, 0));
+        }
+        self.surface = try Surface.init(allocator, width, height);
+        // TODO move to appropriate place
+        try self.randomizeSurface();
+        //self.randomizeRays();
+    }
+
+    pub fn handleTick(self: *ZMatrix, window: vaxis.Window) !void {
+        for (self.rays, 0..) |*ray, col| {
+            ray.tick();
+            const visible = try self.renderRay(window, ray, @intCast(col));
+            if (!visible) {
+                self.resetRay(ray);
             }
-            allocator.free(self.columns);
-        }
-
-        self.columns = try allocator.alloc(Column, width);
-        for (self.columns) |*column| {
-            try column.init(allocator, height);
         }
     }
 
-    pub fn setColumn(
-        self: *ZMatrix,
-        pos: usize,
-        text: []const u8,
-        position: i32,
-        text_speed: u32,
-    ) !void {
-        if (pos >= self.columns.len) {
-            return ZError.OutOfBounds;
+    fn renderRay(self: *ZMatrix, window: vaxis.Window, ray: *Ray, col: u16) !bool {
+        var iter = ray.iterator();
+        var visible: bool = false;
+        while (iter.next()) |pos| {
+            if (pos < 0) {
+                // will be visible
+                visible = true;
+                continue;
+            }
+            const row: u16 = @intCast(pos);
+            if (!self.surface.isInBounds(@intCast(pos), @intCast(col))) {
+                continue;
+            }
+            visible = true;
+            const val = ray.atPos(pos);
+            var cell = try self.surface.getCell(row, col);
+
+            const color = if (val > 0)
+                vaxis.Color{ .rgb = [3]u8{ 10, 100, 10 } }
+            else
+                vaxis.Color{ .rgb = [3]u8{ 10, 10, 10 } };
+
+            cell.style.fg = color;
+            window.writeCell(col, row, cell);
         }
-        try self.columns[pos].setText(text, position, text_speed);
+        return visible;
     }
 
-    pub fn handleTick(self: *ZMatrix, window: vaxis.Window) void {
-        for (self.columns, 0..) |*column, colpos| {
-            column.handleTick();
-            column.renderTo(window, colpos);
+    fn resetRay(self: *ZMatrix, ray: *Ray) void {
+        _ = self;
+        ray.position = 0;
+    }
+
+    const randChars = ",.;'/[]?&^%$";
+    fn randomizeSurface(self: *ZMatrix) !void {
+        for (0..self.surface.width) |col| {
+            for (0..self.surface.height) |row| {
+                const pos = self.random.intRangeAtMost(usize, 0, randChars.len - 1);
+                std.debug.print("{d}x{d} pos: {d}\n", .{ row, col, pos });
+                const rune = randChars[pos .. pos + 1];
+                try self.surface.setCellRune(@intCast(row), @intCast(col), rune);
+            }
+        }
+    }
+
+    fn randomizeRays(self: *ZMatrix) void {
+        for (self.rays) |*ray| {
+            ray.position = self.random.intRangeAtMost(i32, -55, 0);
         }
     }
 };
