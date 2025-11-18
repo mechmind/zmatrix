@@ -8,8 +8,14 @@ pub const ZError = error{
     OutOfBounds,
 };
 
+pub const Range = struct { i32, i32 };
+
 pub const Config = struct {
     bg: [3]u8,
+    fg: [3]u8,
+    ray_start: Range,
+    ray_length: Range,
+    ray_speed: Range,
 };
 
 pub const ZMatrix = struct {
@@ -52,7 +58,7 @@ pub const ZMatrix = struct {
         // TODO move to appropriate place
         try self.randomizeSurface();
         // self.clearScreen();
-        //self.randomizeRays();
+        self.randomizeRays();
     }
 
     pub fn handleTick(self: *ZMatrix, window: vaxis.Window) !void {
@@ -79,11 +85,11 @@ pub const ZMatrix = struct {
                 continue;
             }
             visible = true;
-            const val = ray.atPos(pos);
+            const heat = ray.atPos(pos);
             var cell = try self.surface.getCell(row, col);
 
-            const color = if (val > 0)
-                vaxis.Color{ .rgb = [3]u8{ 10, 100, 10 } }
+            const color = if (heat > 0)
+                vaxis.Color{ .rgb = getColor(heat, self.config.fg, self.config.bg) }
             else
                 vaxis.Color{ .rgb = self.config.bg };
 
@@ -95,8 +101,7 @@ pub const ZMatrix = struct {
     }
 
     fn resetRay(self: *ZMatrix, ray: *Ray) void {
-        _ = self;
-        ray.position = 0;
+        self.randomizeRay(ray);
     }
 
     const randChars = ",.;'/[]?&^%$";
@@ -123,7 +128,31 @@ pub const ZMatrix = struct {
 
     fn randomizeRays(self: *ZMatrix) void {
         for (self.rays) |*ray| {
-            ray.position = self.random.intRangeAtMost(i32, -55, 0);
+            randomizeRay(self, ray);
         }
+    }
+
+    fn randomizeRay(self: *ZMatrix, ray: *Ray) void {
+        ray.* = Ray.init(
+            self.random.intRangeAtMost(i32, self.config.ray_length[0], self.config.ray_length[1]),
+            self.random.intRangeAtMost(i32, self.config.ray_speed[0], self.config.ray_speed[1]),
+            60,
+            self.random.intRangeAtMost(i32, self.config.ray_start[0], self.config.ray_start[1]),
+        );
+    }
+
+    fn getColor(heat: i32, start: [3]u8, end: [3]u8) [3]u8 {
+        const result = [3]u8{
+            getShade(heat, start[0], end[0]),
+            getShade(heat, start[1], end[1]),
+            getShade(heat, start[2], end[2]),
+        };
+        return result;
+    }
+
+    fn getShade(heat: i32, start: u8, end: u8) u8 {
+        const diff = start - end;
+        const fresult: f32 = @as(f32, @floatFromInt(heat)) * @as(f32, @floatFromInt(diff)) / @as(f32, 100.0);
+        return @intFromFloat(fresult);
     }
 };

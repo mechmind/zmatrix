@@ -49,7 +49,9 @@ pub fn atPos(self: Ray, pos: i32) i32 {
         return 0;
     }
 
-    return 100;
+    const heat = @divTrunc(100 * (pos - self.position + self.length), self.length);
+
+    return heat;
 }
 
 pub fn iterator(self: Ray) Iterator {

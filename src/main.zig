@@ -38,6 +38,10 @@ pub fn main() !void {
 
     const config: zmatrix.Config = .{
         .bg = [3]u8{ 10, 10, 10 },
+        .fg = [3]u8{ 150, 250, 150 },
+        .ray_length = .{ 10, 30 },
+        .ray_speed = .{ 4, 14 },
+        .ray_start = .{ -20, 0 },
     };
 
     const zm = try zmatrix.ZMatrix.init(allocator, window.width, window.height, config);
