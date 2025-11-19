@@ -3,7 +3,6 @@ const std = @import("std");
 const vaxis = @import("vaxis");
 const Ray = @import("./ray.zig");
 const Surface = @import("./surface.zig");
-// const Overlay = @import("./overlay.zig");
 const rect = @import("rect.zig");
 
 pub const ZError = error{
