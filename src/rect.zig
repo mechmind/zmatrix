@@ -14,14 +14,11 @@ fn Rect(comptime Item: type, comptime horz: bool) type {
         pub const Self = @This();
 
         items: []Item,
-        height: i32,
-        width: i32,
+        height: u32,
+        width: u32,
 
-        pub fn init(allocator: std.mem.Allocator, height: i32, width: i32) !Self {
-            assert(height >= 0);
-            assert(width >= 0);
-            const size: usize = @intCast(height * width);
-            const items = try allocator.alloc(Item, size);
+        pub fn init(allocator: std.mem.Allocator, height: u32, width: u32) !Self {
+            const items = try allocator.alloc(Item, height * width);
 
             return .{
                 .items = items,
@@ -35,7 +32,7 @@ fn Rect(comptime Item: type, comptime horz: bool) type {
         }
 
         pub fn isInBounds(self: Self, x: i32, y: i32) bool {
-            return (x >= 0 and x < self.width and y >= 0 and y < self.height);
+            return (x >= 0 and @as(u32, @intCast(x)) < self.width and y >= 0 and @as(u32, @intCast(y)) < self.height);
         }
 
         pub fn get(self: Self, x: i32, y: i32) Item {
@@ -71,17 +68,18 @@ fn Rect(comptime Item: type, comptime horz: bool) type {
         }
 
         pub fn fill(self: Self, value: Item) void {
-            const ubound: usize = @intCast(self.height * self.width);
-            for (0..ubound) |idx| {
+            for (0..self.height * self.width) |idx| {
                 self.items[idx] = value;
             }
         }
 
         fn getIdx(self: Self, x: i32, y: i32) usize {
+            const ux: u32 = @intCast(x);
+            const uy: u32 = @intCast(y);
             const result = if (horz)
-                self.height * y + x
+                self.width * uy + ux
             else
-                self.width * x + y;
+                self.height * ux + uy;
             return @intCast(result);
         }
     };

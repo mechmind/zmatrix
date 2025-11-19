@@ -2,7 +2,7 @@
 const std = @import("std");
 const vaxis = @import("vaxis");
 const Ray = @import("./ray.zig");
-const Surface = @import("./surface.zig");
+// const Surface = @import("./surface.zig");
 const rect = @import("rect.zig");
 
 pub const ZError = error{
@@ -46,13 +46,14 @@ pub const Mode = union(enum) {
     message: []u8,
 };
 
-pub const Overlay = rect.HRect(i32);
+pub const Overlay = rect.VRect(i32);
+pub const Surface = rect.VRect(vaxis.Cell);
 
 pub const ZMatrix = struct {
     config: Config,
     mode: Mode,
-    surface: *Surface,
-    message_surface: *Surface,
+    surface: Surface,
+    message_surface: Surface,
     overlay: Overlay,
     rays: []Ray,
     xrand: std.Random.DefaultPrng,
@@ -100,12 +101,13 @@ pub const ZMatrix = struct {
         for (self.rays) |*ray| {
             randomizeRay(self, ray, true);
         }
-        self.surface = try Surface.init(allocator, width, height);
-        self.message_surface = try Surface.init(allocator, width, height);
+        self.surface = try Surface.init(allocator, height, width);
+        self.message_surface = try Surface.init(allocator, height, width);
         self.overlay = try Overlay.init(allocator, height, width);
         // TODO move to appropriate place
-        try self.randomizeSurface();
-        // self.clearScreen();
+        clearSurface(self.surface);
+        self.randomizeSurface();
+        clearSurface(self.message_surface);
         switch (self.mode) {
             .message => |message| {
                 try self.renderMessage(allocator, message);
@@ -131,25 +133,24 @@ pub const ZMatrix = struct {
         var iter = ray.iterator();
         var visible: bool = false;
         const x: i32 = @intCast(col);
-        while (iter.next()) |pos| {
-            if (pos < 0) {
+        while (iter.next()) |y| {
+            if (y < 0) {
                 // will be visible
                 visible = true;
                 continue;
             }
-            const row: u16 = @intCast(pos);
-            if (!self.surface.isInBounds(@intCast(pos), @intCast(col))) {
+            if (!self.surface.isInBounds(x, y)) {
                 continue;
             }
             visible = true;
             // simple blend TODO replace
-            const blend = self.overlay.get(x, pos);
-            const heat = @max(ray.atPos(pos), blend);
+            const blend = self.overlay.get(x, y);
+            const heat = @max(ray.atPos(y), blend);
 
             var cell = if (blend > 0)
-                try self.message_surface.getCell(row, col)
+                self.message_surface.get(x, y)
             else
-                try self.surface.getCell(row, col);
+                self.surface.get(x, y);
 
             const color = if (heat > 0)
                 vaxis.Color{ .rgb = getColor(heat, self.config.fg, self.config.bg) }
@@ -158,7 +159,7 @@ pub const ZMatrix = struct {
 
             cell.style.fg = color;
             cell.style.bg = vaxis.Color{ .rgb = self.config.bg };
-            window.writeCell(col, row, cell);
+            writeCell(window, x, y, cell);
         }
         return visible;
     }
@@ -224,7 +225,7 @@ pub const ZMatrix = struct {
 
                 if (is_dirty) {
                     // _ = window;
-                    var cell = self.message_surface.getCell(@intCast(y), @intCast(x)) catch unreachable;
+                    var cell = self.message_surface.get(x, y);
                     const resultBlend = self.overlay.get(x, y);
                     cell.style.fg = .{
                         .rgb = getColor(resultBlend, self.config.fg, self.config.bg),
@@ -245,12 +246,12 @@ pub const ZMatrix = struct {
     }
 
     const randChars = ",.;'/[]?&^%$";
-    fn randomizeSurface(self: *ZMatrix) !void {
-        for (0..self.surface.width) |col| {
-            for (0..self.surface.height) |row| {
+    fn randomizeSurface(self: *ZMatrix) void {
+        for (0..self.surface.width) |x| {
+            for (0..self.surface.height) |y| {
                 const pos = self.random.intRangeAtMost(usize, 0, randChars.len - 1);
                 const rune = randChars[pos .. pos + 1];
-                try self.surface.setCellRune(@intCast(row), @intCast(col), rune);
+                setCellRune(self.surface, @intCast(x), @intCast(y), rune);
             }
         }
     }
@@ -258,9 +259,13 @@ pub const ZMatrix = struct {
     pub fn clearScreen(self: *ZMatrix, window: vaxis.Window) void {
         for (0..self.surface.width) |col| {
             for (0..self.surface.height) |row| {
-                const cell: vaxis.Cell = .{ .style = .{ .bg = .{
-                    .rgb = self.config.bg,
-                } } };
+                const cell: vaxis.Cell = .{
+                    .style = .{
+                        .bg = .{
+                            .rgb = self.config.bg,
+                        },
+                    },
+                };
                 window.writeCell(@intCast(col), @intCast(row), cell);
             }
         }
@@ -291,6 +296,21 @@ pub const ZMatrix = struct {
         return @intFromFloat(fresult);
     }
 
+    fn clearSurface(surface: Surface) void {
+        const emptyCell: vaxis.Cell = .{
+            .char = .{
+                .grapheme = " ",
+            },
+        };
+        surface.fill(emptyCell);
+    }
+
+    fn setCellRune(surface: Surface, x: i32, y: i32, rune: []const u8) void {
+        var cell = surface.get(x, y);
+        cell.char = .{ .grapheme = rune };
+        surface.set(x, y, cell);
+    }
+
     fn renderMessage(self: *ZMatrix, allocator: std.mem.Allocator, message: []u8) !void {
         var iterator = std.mem.splitAny(u8, message, "\n");
         var lines = try std.ArrayList([]const u8).initCapacity(allocator, 16);
@@ -309,12 +329,12 @@ pub const ZMatrix = struct {
         const max_height = lines.items.len;
 
         // center message
-        const x_offset = @divTrunc(@as(i32, self.message_surface.width) - @as(i32, @intCast(max_width)), 2);
-        const y_offset = @divTrunc(@as(i32, self.message_surface.height) - @as(i32, @intCast(max_height)), 2);
+        const x_offset = @divTrunc(@as(i32, @intCast(self.message_surface.width)) - @as(i32, @intCast(max_width)), 2);
+        const y_offset = @divTrunc(@as(i32, @intCast(self.message_surface.height)) - @as(i32, @intCast(max_height)), 2);
 
         // render message
 
-        self.message_surface.clear();
+        clearSurface(self.message_surface);
         self.overlay.fill(0);
 
         var y: i32 = 0;
@@ -330,19 +350,21 @@ pub const ZMatrix = struct {
                 }
                 const xpos = x + x_offset;
                 const ypos = y + y_offset;
-                if (xpos < 0 or ypos < 0) {
-                    continue;
-                }
-                if (!self.message_surface.isInBounds(@intCast(ypos), @intCast(xpos))) {
+                if (!self.message_surface.isInBounds(xpos, ypos)) {
                     // drop out of bounds elements
                     continue;
                 }
 
-                try self.message_surface.setCellRune(@intCast(ypos), @intCast(xpos), grapheme);
+                const cell: vaxis.Cell = .{
+                    .char = .{
+                        .grapheme = grapheme,
+                    },
+                };
+
+                self.message_surface.set(xpos, ypos, cell);
+                // setCellRune(self.message_surface, xpos, ypos, grapheme);
                 self.overlay.set(xpos, ypos, 80);
             }
         }
-
-        // self.overlay.createOutline(2);
     }
 };
