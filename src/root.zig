@@ -3,7 +3,8 @@ const std = @import("std");
 const vaxis = @import("vaxis");
 const Ray = @import("./ray.zig");
 const Surface = @import("./surface.zig");
-const Overlay = @import("./overlay.zig");
+// const Overlay = @import("./overlay.zig");
+const rect = @import("rect.zig");
 
 pub const ZError = error{
     OutOfBounds,
@@ -46,12 +47,14 @@ pub const Mode = union(enum) {
     message: []u8,
 };
 
+pub const Overlay = rect.HRect(i32);
+
 pub const ZMatrix = struct {
     config: Config,
     mode: Mode,
     surface: *Surface,
     message_surface: *Surface,
-    overlay: *Overlay,
+    overlay: Overlay,
     rays: []Ray,
     xrand: std.Random.DefaultPrng,
     random: std.Random,
@@ -100,7 +103,7 @@ pub const ZMatrix = struct {
         }
         self.surface = try Surface.init(allocator, width, height);
         self.message_surface = try Surface.init(allocator, width, height);
-        self.overlay = try Overlay.init(allocator, width, height);
+        self.overlay = try Overlay.init(allocator, height, width);
         // TODO move to appropriate place
         try self.randomizeSurface();
         // self.clearScreen();
@@ -128,6 +131,7 @@ pub const ZMatrix = struct {
     fn renderRay(self: *ZMatrix, window: vaxis.Window, ray: *Ray, col: u16) !bool {
         var iter = ray.iterator();
         var visible: bool = false;
+        const x: i32 = @intCast(col);
         while (iter.next()) |pos| {
             if (pos < 0) {
                 // will be visible
@@ -140,7 +144,7 @@ pub const ZMatrix = struct {
             }
             visible = true;
             // simple blend TODO replace
-            const blend = self.overlay.get(@intCast(pos), @intCast(col));
+            const blend = self.overlay.get(x, pos);
             const heat = @max(ray.atPos(pos), blend);
 
             var cell = if (blend > 0)
@@ -167,11 +171,11 @@ pub const ZMatrix = struct {
     fn applyGlow(self: *ZMatrix, window: vaxis.Window) !void {
         // var total_spikes: u32 = 0;
         // var total_smoothes: u32 = 0;
-        for (0..self.overlay.width) |x| {
-            for (0..self.overlay.height) |y| {
-                const row: u16 = @intCast(y);
-                const col: u16 = @intCast(x);
-                const blend = self.overlay.get(row, col);
+        for (0..self.overlay.width) |ux| {
+            for (0..self.overlay.height) |uy| {
+                const x: i32 = @intCast(ux);
+                const y: i32 = @intCast(uy);
+                const blend = self.overlay.get(x, y);
                 if (blend < self.config.glow.glow_range[0]) {
                     continue;
                 }
@@ -186,7 +190,7 @@ pub const ZMatrix = struct {
                         roll = -roll;
                     }
                     const result = clamp(self.config.glow.glow_range, roll + blend);
-                    self.overlay.set(row, col, result);
+                    self.overlay.set(x, y, result);
                     is_dirty = true;
                     // total_spikes += 1;
                 }
@@ -197,17 +201,10 @@ pub const ZMatrix = struct {
                     var count: i32 = 0;
                     for (0..3) |dx| {
                         for (0..3) |dy| {
-                            const ddx: i32 = @as(i32, @intCast(x)) + @as(i32, @intCast(dx)) - 1;
-                            const ddy: i32 = @as(i32, @intCast(y)) + @as(i32, @intCast(dy)) - 1;
-                            if (ddx < 0 or ddy < 0) {
-                                continue;
-                            }
+                            const ddx: i32 = x + @as(i32, @intCast(dx)) - 1;
+                            const ddy: i32 = y + @as(i32, @intCast(dy)) - 1;
 
-                            const dcol: u16 = @intCast(ddy);
-                            const drow: u16 = @intCast(ddy);
-
-                            if (self.overlay.isInBounds(drow, dcol)) {
-                                const accBlend = self.overlay.get(drow, dcol);
+                            if (self.overlay.getOrNull(ddx, ddy)) |accBlend| {
                                 if (accBlend < self.config.glow.glow_range[0]) {
                                     continue;
                                 }
@@ -219,7 +216,7 @@ pub const ZMatrix = struct {
 
                     if (total > 0) {
                         const result = @divTrunc(total, count);
-                        self.overlay.set(row, col, result);
+                        self.overlay.set(x, y, result);
 
                         is_dirty = true;
                         // total_smoothes += 1;
@@ -228,20 +225,24 @@ pub const ZMatrix = struct {
 
                 if (is_dirty) {
                     // _ = window;
-                    var cell = self.message_surface.getCell(row, col) catch unreachable;
-                    const resultBlend = self.overlay.get(row, col);
+                    var cell = self.message_surface.getCell(@intCast(y), @intCast(x)) catch unreachable;
+                    const resultBlend = self.overlay.get(x, y);
                     cell.style.fg = .{
                         .rgb = getColor(resultBlend, self.config.fg, self.config.bg),
                     };
                     cell.style.bg = .{
                         .rgb = self.config.bg,
                     };
-                    window.writeCell(col, row, cell);
+                    writeCell(window, x, y, cell);
                 }
             }
         }
 
         // std.debug.print("spikes: {d}, smoothes: {d}\n", .{ total_spikes, total_smoothes });
+    }
+
+    fn writeCell(window: vaxis.Window, x: i32, y: i32, cell: vaxis.Cell) void {
+        window.writeCell(@intCast(x), @intCast(y), cell);
     }
 
     const randChars = ",.;'/[]?&^%$";
@@ -315,7 +316,7 @@ pub const ZMatrix = struct {
         // render message
 
         self.message_surface.clear();
-        self.overlay.clear();
+        self.overlay.fill(0);
 
         var y: i32 = 0;
         for (lines.items) |line| {
@@ -339,7 +340,7 @@ pub const ZMatrix = struct {
                 }
 
                 try self.message_surface.setCellRune(@intCast(ypos), @intCast(xpos), grapheme);
-                self.overlay.set(@intCast(ypos), @intCast(xpos), 80);
+                self.overlay.set(xpos, ypos, 80);
             }
         }
 

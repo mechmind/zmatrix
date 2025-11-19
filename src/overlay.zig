@@ -1,4 +1,5 @@
 const std = @import("std");
+const Rect = @import("rect.zig");
 
 const Overlay = @This();
 
