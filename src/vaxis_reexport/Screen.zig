@@ -191,11 +191,11 @@ pub fn print(
     };
     self.buf[i].uri.clearRetainingCapacity();
     self.buf[i].uri.appendSlice(self.allocator, self.cursor.uri.items) catch {
-        log.warn("couldn't write uri", .{});
+        // log.warn("couldn't write uri", .{});
     };
     self.buf[i].uri_id.clearRetainingCapacity();
     self.buf[i].uri_id.appendSlice(self.allocator, self.cursor.uri_id.items) catch {
-        log.warn("couldn't write uri_id", .{});
+        // log.warn("couldn't write uri_id", .{});
     };
     self.buf[i].style = self.cursor.style;
     self.buf[i].width = width;

@@ -53,7 +53,6 @@ pub fn render(self: *Renderer, content: []const u8, target: Surface) !void {
                     const w = vaxis.gwidth.gwidth(gr, .unicode);
                     // try self.screen.print(gr, @truncate(w), self.mode.autowrap);
                     try self.screen.print(gr, @truncate(w), true);
-                    // std.debug.print("text print {s}", .{str});
                 }
             },
             .c0 => |b| try self.handleC0(b),
@@ -82,8 +81,6 @@ pub fn render(self: *Renderer, content: []const u8, target: Surface) !void {
                     // else => log.info("unhandled escape: {s}", .{esc}),
                     else => {},
                 }
-
-                // std.debug.print("escape {s}", .{esc});
             },
             .csi => |seq| {
                 switch (seq.final) {
@@ -445,19 +442,15 @@ pub fn render(self: *Renderer, content: []const u8, target: Surface) !void {
         }
     }
 
-    // std.debug.print("surf size {d}x{d}, screen size {d}x{d}", .{ self.screen.width, self.screen.height, target.width, target.height });
     for (0..self.screen.width) |x| {
         for (0..self.screen.height) |y| {
             if (self.screen.readCell(x, y)) |cell| {
-                std.debug.print("cell at {d}x{d}: {s}\n", .{ x, y, cell.char.grapheme });
                 const new_cell: vaxis.Cell = .{
                     .char = .{
-                        // .grapheme = try self.allocator.dupe(u8, cell.char.grapheme),
                         .grapheme = cell.char.grapheme,
                     },
                 };
                 target.set(@intCast(x), @intCast(y), new_cell);
-                // target.set(@intCast(x), @intCast(y), cell);
             }
         }
     }
