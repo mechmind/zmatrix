@@ -2,7 +2,7 @@
 const std = @import("std");
 const vaxis = @import("vaxis");
 const Ray = @import("./ray.zig");
-// const Surface = @import("./surface.zig");
+const Renderer = @import("escape_renderer.zig");
 const rect = @import("rect.zig");
 
 pub const ZError = error{
@@ -54,6 +54,7 @@ pub const ZMatrix = struct {
     mode: Mode,
     surface: Surface,
     message_surface: Surface,
+    renderer: ?*Renderer = null,
     overlay: Overlay,
     rays: []Ray,
     xrand: std.Random.DefaultPrng,
@@ -73,6 +74,9 @@ pub const ZMatrix = struct {
         allocator.free(self.rays);
         self.surface.deinit(allocator);
         self.message_surface.deinit(allocator);
+        if (self.renderer) |renderer| {
+            renderer.deinit(allocator);
+        }
         self.overlay.deinit(allocator);
 
         switch (self.mode) {
@@ -94,6 +98,10 @@ pub const ZMatrix = struct {
             allocator.free(self.rays);
             self.surface.deinit(allocator);
             self.message_surface.deinit(allocator);
+            if (self.renderer) |renderer| {
+                renderer.deinit(allocator);
+                self.renderer = null;
+            }
             self.overlay.deinit(allocator);
         }
 
@@ -103,6 +111,11 @@ pub const ZMatrix = struct {
         }
         self.surface = try Surface.init(allocator, height, width);
         self.message_surface = try Surface.init(allocator, height, width);
+        if (width > 0 and height > 0) {
+            self.renderer = try Renderer.init(allocator, width, height);
+        } else {
+            self.renderer = null;
+        }
         self.overlay = try Overlay.init(allocator, height, width);
         // TODO move to appropriate place
         clearSurface(self.surface);
@@ -110,7 +123,9 @@ pub const ZMatrix = struct {
         clearSurface(self.message_surface);
         switch (self.mode) {
             .message => |message| {
-                try self.renderMessage(allocator, message);
+                if (width > 0 and height > 0) {
+                    try self.renderMessageWithEscapes(allocator, message, width, height);
+                }
             },
             else => {},
         }
@@ -311,6 +326,93 @@ pub const ZMatrix = struct {
         surface.set(x, y, cell);
     }
 
+    fn renderMessageWithEscapes(self: *ZMatrix, allocator: std.mem.Allocator, message: []u8, width: u16, height: u16) !void {
+        const temp_surface = try Surface.init(allocator, height, width);
+        defer temp_surface.deinit(allocator);
+        clearSurface(temp_surface);
+
+        try self.renderer.?.render(message, temp_surface);
+        const x_offset, const y_offset = calculateOffsets(temp_surface);
+
+        for (0..temp_surface.width) |ux| {
+            for (0..temp_surface.height) |uy| {
+                const x: i32 = @intCast(ux);
+                const y: i32 = @intCast(uy);
+                const cell = temp_surface.get(x, y);
+                const tx = x + x_offset;
+                const ty = y + y_offset;
+                if (!self.message_surface.isInBounds(tx, ty)) {
+                    continue;
+                }
+                self.message_surface.set(tx, ty, cell);
+                if (!isCellEmpty(cell)) {
+                    self.overlay.set(tx, ty, 80);
+                }
+            }
+        }
+    }
+
+    fn calculateOffsets(surface: Surface) struct { i32, i32 } {
+        // count empty rows and cols
+        var empty_top_rows: i32 = 0;
+        var empty_bottom_rows: i32 = 0;
+        var empty_left_cols: i32 = 0;
+        var empty_right_cols: i32 = 0;
+
+        for (0..surface.height) |y| {
+            if (surface.checkAllInRow(@intCast(y), isCellEmpty)) {
+                empty_top_rows += 1;
+            } else {
+                break;
+            }
+        }
+
+        if (empty_top_rows == @as(i32, @intCast(surface.width)) - 1) {
+            // this whole message is empty
+            return .{ 0, 0 };
+        }
+
+        for (0..surface.height) |dy| {
+            const y = surface.height - 1 - dy;
+            if (surface.checkAllInRow(@intCast(y), isCellEmpty)) {
+                empty_bottom_rows += 1;
+            } else {
+                break;
+            }
+        }
+
+        for (0..surface.width) |x| {
+            if (surface.checkAllInColumn(@intCast(x), isCellEmpty)) {
+                empty_left_cols += 1;
+            } else {
+                break;
+            }
+        }
+
+        for (0..surface.width) |dx| {
+            const x = surface.width - dx - 1;
+            if (surface.checkAllInColumn(@intCast(x), isCellEmpty)) {
+                empty_right_cols += 1;
+            } else {
+                break;
+            }
+        }
+
+        const iwidth: i32 = @intCast(surface.width);
+        const x_width = iwidth - empty_left_cols - empty_right_cols;
+        const x_shift = @divTrunc((iwidth - x_width), 2) - empty_left_cols;
+
+        const iheight: i32 = @intCast(surface.height);
+        const y_height = iheight - empty_top_rows - empty_bottom_rows;
+        const y_shift = @divTrunc((iheight - y_height), 2) - empty_top_rows;
+
+        return .{ x_shift, y_shift };
+    }
+
+    fn isCellEmpty(cell: vaxis.Cell) bool {
+        return cell.char.grapheme[0] == ' ';
+    }
+
     fn renderMessage(self: *ZMatrix, allocator: std.mem.Allocator, message: []u8) !void {
         var iterator = std.mem.splitAny(u8, message, "\n");
         var lines = try std.ArrayList([]const u8).initCapacity(allocator, 16);
@@ -362,7 +464,6 @@ pub const ZMatrix = struct {
                 };
 
                 self.message_surface.set(xpos, ypos, cell);
-                // setCellRune(self.message_surface, xpos, ypos, grapheme);
                 self.overlay.set(xpos, ypos, 80);
             }
         }

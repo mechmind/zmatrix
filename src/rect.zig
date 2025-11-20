@@ -73,6 +73,30 @@ fn Rect(comptime Item: type, comptime horz: bool) type {
             }
         }
 
+        /// check that `check` is true for all items in row
+        pub fn checkAllInRow(self: Self, y: i32, check: fn (Item) bool) bool {
+            for (0..self.width) |x| {
+                const cell = self.get(@intCast(x), y);
+                if (!check(cell)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// check that `check` is true for all items in column
+        pub fn checkAllInColumn(self: Self, x: i32, check: fn (Item) bool) bool {
+            for (0..self.height) |y| {
+                const cell = self.get(x, @intCast(y));
+                if (!check(cell)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         fn getIdx(self: Self, x: i32, y: i32) usize {
             const ux: u32 = @intCast(x);
             const uy: u32 = @intCast(y);
